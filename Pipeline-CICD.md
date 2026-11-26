@@ -4,69 +4,62 @@ Workflow: [`.github/workflows/ci.yml`](https://github.com/DaDouglas042/AgroLink_
 
 **Disparadores:** `pull_request` y `push` sobre las ramas `develop` y `master`.
 
-## 1. Jobs
+## 1. Jobs y Ambientes (Dev y Prod)
 
-| # | Job | Cuándo corre | Qué hace |
-|---|---|---|---|
-| 1 | **Lint + Tests** | PR + push | ESLint + `tsc --noEmit` + Vitest en API y Web |
-| 2 | **Build Docker images** | PR + push | `docker build-push-action` con `push: false` y `load: true` (valida sin publicar) |
-| 3 | **UAT (Compose + Smoke tests)** | PR + push | `docker compose up` con MySQL + pruebas de humo contra `/api/salud` |
-| 4 | **Push to Docker Hub** | solo push a `master` | Login con secrets → push de `agrolink-api` y `agrolink-web` con tags `latest` y `:<sha>` |
-| 5 | **Deploy to Cloudflare** | solo push a `master` | `wrangler deploy` de la PWA a Cloudflare Pages |
+| # | Job | Cuándo corre | Ambiente | Qué hace |
+|---|---|---|---|---|
+| 1 | **Lint + Tests** | PR + push | — | ESLint + `tsc --noEmit` + Vitest con cobertura v8 (gate `>= 60%` en API) + resumen y artefactos |
+| 2 | **Build Docker images** | PR + push | — | `docker build-push-action` (`push: false`, `load: true`) para API y Web |
+| 3 | **UAT (Compose + Smoke tests)** | PR + push | — | `docker compose up` con MySQL + smoke tests contra `/api/salud` y Web `:8080` |
+| 4 | **Deploy Dev (Cloudflare Workers + Pages)** | push a `develop` | `dev` | Despliega Backend (`agrolink-api-dev`) + Frontend (`agrolink-web`, rama `develop`) |
+| 5 | **Push to Docker Hub** | push a `master` | — | Login con secrets → push de `agrolink-api` y `agrolink-web` (`latest` + `:<sha>`) |
+| 6 | **Deploy Prod (Cloudflare Workers + Pages)** | push a `master` | **`production` (aprobación manual)** | Tras aprobación de revisor → despliega Backend (`agrolink-api-prod`) + Frontend (`agrolink-web`, rama `master`) |
 
+```text
+PR / push ──► Lint + Tests (cobertura) ──► Build Docker images ──► UAT (Compose + Smoke)
+                                                                      │
+                        ┌─────────────────────────────────────────────┴──────────────────────────────────────────────┐
+                        ▼ (push a develop)                                                                           ▼ (push a master)
+              ┌───────────────────────┐                                                                   ┌───────────────────────┐
+              │ Deploy Dev            │                                                                   │ Push to Docker Hub    │
+              │ Worker dev + Pages dev│                                                                   │ agrolink-api / web    │
+              └───────────────────────┘                                                                   └───────────┬───────────┘
+                                                                                                                      ▼ (Aprobación manual: Environment production)
+                                                                                                          ┌───────────────────────┐
+                                                                                                          │ Deploy Prod           │
+                                                                                                          │ Worker prod+Pages prod│
+                                                                                                          └───────────────────────┘
 ```
-                 ┌────────────────┐
-   PR ──────────►│ Lint + Tests   │
-   push ────────►│ Build images   │
-                 │ UAT + smoke    │   ← los 3 checks exigidos por la
-                 └────────┬───────┘     branch protection
-                          │ (solo push a master)
-                          ▼
-                 ┌────────────────┐
-                 │ Push Docker Hub│──► docker.io/frankdelgado042/agrolink-*
-                 └────────┬───────┘
-                          ▼
-                 ┌────────────────┐
-                 │Deploy Cloudflare│──► *.pages.dev
-                 └────────────────┘
-```
 
-## 2. Herramientas de calidad en el pipeline
+## 2. Herramientas de calidad y observabilidad
 
-| Herramienta | Uso en el pipeline |
+| Herramienta | Uso |
 |---|---|
-| ESLint | Job 1: lint sobre `apps/api` y `apps/web` (falla el PR si hay errores) |
-| TypeScript `--noEmit` | Job 1: typecheck estricto |
-| Vitest + cobertura v8 | Job 1: pruebas unitarias con reporte de cobertura |
-| Pruebas de humo (smoke) | Job 3 (UAT): `curl` contra `/api/salud` y flujo mínimo tras `compose up` |
+| ESLint + TypeScript `--noEmit` | Validación estática en API y Web |
+| Vitest + `@vitest/coverage-v8` | Pruebas unitarias + cobertura con umbral mínimo (`statements/lines >= 60%` en API) y artefactos descargables |
+| UAT con Docker Compose | Levanta el stack completo (Web + API + MySQL) y valida `/api/salud` y renderizado de Web |
+| Cloudflare Workers Observability (APM) | Logs estructurados JSON, trazas de error (`/api/demo-error` con `traceId`), métricas de CPU y requests |
 
-## 3. Secrets
+## 3. Secrets configurados
 
 | Secret | Uso |
 |---|---|
-| `DOCKERHUB_USERNAME` | Namespace real de Docker Hub (`frankdelgado042`) — **no** es el usuario de GitHub |
+| `DOCKERHUB_USERNAME` | Namespace real de Docker Hub (`frankdelgado042`) |
 | `DOCKERHUB_TOKEN` | PAT de Docker Hub con permisos Read/Write/Delete |
-| `CLOUDFLARE_API_TOKEN` | Token de API de Cloudflare para `wrangler` |
+| `CLOUDFLARE_API_TOKEN` | Token de API de Cloudflare (Workers Scripts Edit + D1 Edit + Cloudflare Pages Edit) |
 | `CLOUDFLARE_ACCOUNT_ID` | ID de cuenta Cloudflare |
 
-> Los 4 secrets están cifrados con la public key del repo (libsodium sealed box); jamás se almacenan en claro ni se imprimen en los logs.
+> Los secrets están cifrados en GitHub Actions y nunca se exponen en código ni en logs.
 
 ## 4. Bugs encontrados y corregidos durante la integración
 
 | # | Síntoma | Causa raíz | Fix |
 |---|---|---|---|
 | 1 | `Setup Node` falla: *"Some specified paths were not resolved"* | `develop` estaba atrasada 2 commits (sin `package-lock.json`) | Fast-forward de `develop` a `master` |
-| 2 | UAT: `Bind for 0.0.0.0:3306 failed: port is already allocated` | El job definía un `services: mysql` **y** Compose levantaba otro MySQL en el mismo puerto | Se eliminó el bloque `services:` (redundante) |
-| 3 | Docker Hub: `malformed HTTP Authorization header` | El login usaba `github.repository_owner` (`DaDouglas042`), pero el namespace de Docker Hub es `frankdelgado042` | Nuevo secret `DOCKERHUB_USERNAME` usado en tags y login |
-| 4 | El PR quedaba bloqueado para siempre | El job UAT solo corría en `push`, no en `pull_request` — y la protección lo exige como check | `if:` ampliado para correr también en PRs |
-
-## 5. Estado actual (26 nov 2026)
-
-| Rama | Run | Resultado |
-|---|---|---|
-| `develop` | [45787129306](https://github.com/DaDouglas042/AgroLink_demo_v1/actions/runs/45787129306) | ✅ **success** (jobs 1–3) |
-| `feature/*` (PR) | [45794940197](https://github.com/DaDouglas042/AgroLink_demo_v1/actions/runs/45794940197) | ✅ **success** — 3 checks exigidos en verde |
-| `master` | [45796218982](https://github.com/DaDouglas042/AgroLink_demo_v1/actions/runs/45796218982) | 🟡 4/5 jobs ✅ — **Push to Docker Hub ✅**; falla solo el deploy a Cloudflare (permiso Pages pendiente) |
+| 2 | UAT: `Bind for 0.0.0.0:3306 failed: port is already allocated` | `services: mysql` duplicaba el MySQL de `docker-compose.yml` | Se eliminó el bloque `services:` |
+| 3 | Docker Hub: `malformed HTTP Authorization header` | El login usaba `github.repository_owner` (`DaDouglas042`) en vez de `frankdelgado042` | Nuevo secret `DOCKERHUB_USERNAME` |
+| 4 | PR bloqueado esperando UAT | El job `uat` solo corría en `push`, no en `pull_request` | `if:` ampliado a `pull_request` |
+| 5 | Cloudflare Pages error `10000` | El token inicial solo tenía permisos de Workers/D1 | Renovación de token incluyendo `Cloudflare Pages: Edit` |
 
 ---
 

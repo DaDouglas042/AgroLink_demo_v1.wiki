@@ -1,55 +1,38 @@
-# Infraestructura — Recursos por plataforma
+# Infraestructura — Recursos y Terraform (IaC)
 
-Lista completa de recursos que se crean en cada plataforma durante el proyecto. El diagrama los muestra agrupados por plataforma con sus conexiones.
+Lista completa de recursos aprovisionados en cada plataforma. La infraestructura en la nube se gestiona mediante **Infrastructure as Code (IaC)** con Terraform en el repositorio dedicado **`AgroLink_infra`**.
 
-## 1. Recursos
+## 1. Repositorio de Infraestructura (Terraform)
+
+- **Repositorio:** `https://github.com/DaDouglas042/AgroLink_infra`
+- **Provider:** `cloudflare/cloudflare ~> 5.28` (Terraform `>= 1.5.0`)
+- **Módulos:**
+  - `modules/worker` → Workers `agrolink-api-dev` y `agrolink-api-prod`
+  - `modules/subdomain` → Habilitación de subdominios públicos `*.workers.dev`
+  - `modules/d1` → Bases de datos D1 `agrolink-db-dev` y `agrolink-db-prod`
+  - `modules/pages` → Proyecto Cloudflare Pages `agrolink-web` (Prod: `master`, Dev: `develop`)
+
+## 2. Recursos por plataforma
 
 | Plataforma | Recurso | Nombre / Detalle | Costo |
 |---|---|---|---|
-| GitHub | Repositorio | `AgroLink_demo_v1` (público) | Gratis |
-| GitHub | Ramas | `master`, `develop`, `feature/*` | Gratis |
-| GitHub | Protecciones | Branch protection en `master` y `develop` | Gratis |
-| GitHub | Project Board | Columnas: Backlog · Listo · En curso · En revisión · Hecho | Gratis |
-| GitHub | Issues | Backlog de tareas H0–H7 (ver [Plan de trabajo](Plan-de-trabajo)) | Gratis |
-| GitHub | Actions | Workflow `ci.yml` (5 jobs) | Gratis (repos públicos) |
-| GitHub | Secrets | `DOCKERHUB_TOKEN`, `DOCKERHUB_USERNAME`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Gratis |
-| GitHub | Wiki | Esta documentación (MD + diagramas) | Gratis |
-| Docker Hub | Repo de imágenes | `agrolink-web` (tag `latest` + sha) | Gratis (público) |
-| Docker Hub | Repo de imágenes | `agrolink-api` (tag `latest` + sha) | Gratis (público) |
-| Local / CI | Contenedor web | `nginx:alpine`, puerto `8080→80` | Gratis |
-| Local / CI | Contenedor api | `node:20-alpine`, puerto `3000` | Gratis |
-| Local / CI | Contenedor db | `mysql:8.0`, puerto `3306`, healthcheck | Gratis |
-| Local / CI | Volumen | `mysql_data` (persistencia de datos) | Gratis |
-| Cloudflare | Pages / Static Assets | `agrolink-demo.pages.dev` (PWA) | Gratis (100k req/día) |
-| Cloudflare | Worker | API Hono (mismo código, 10 ms CPU/req) | Gratis |
-| Cloudflare | D1 | Base SQLite (5 GB, 5 M lecturas/día) | Gratis |
-| Cloudflare | R2 (opcional) | Fotos de lotes (10 GB) — Should | Gratis |
-| Cloudflare | `wrangler.toml` | Configuración de despliegue desde Actions | Gratis |
+| GitHub | Repositorio App | `AgroLink_demo_v1` (público) | Gratis |
+| GitHub | Repositorio Infra | `AgroLink_infra` (Terraform modular) | Gratis |
+| GitHub | Ramas + Protecciones | `master`, `develop`, `feature/*` con PR y 3 checks obligatorios | Gratis |
+| GitHub | Environments | `dev` (automático) y `production` (con revisor aprobador) | Gratis |
+| GitHub | Project Board + Issues | Backlog H0–H7 (29 issues con 20 etiquetas) | Gratis |
+| GitHub | Actions | Workflow `ci.yml` (6 jobs: Lint/Test+Cobertura, Build, UAT, Dev, Docker Hub, Prod) | Gratis |
+| Docker Hub | Imágenes | `frankdelgado042/agrolink-web` y `frankdelgado042/agrolink-api` | Gratis |
+| Local / CI | Contenedores Compose | `web` (nginx:8080), `api` (node:3000), `db` (mysql:3306) + volumen `mysql_data` | Gratis |
+| Cloudflare | Pages (Dev y Prod) | `develop.agrolink-web.pages.dev` (Dev) y `agrolink-web.pages.dev` (Prod) | Gratis |
+| Cloudflare | Workers (Dev y Prod) | `agrolink-api-dev` y `agrolink-api-prod` con Observability habilitada | Gratis |
+| Cloudflare | D1 (Dev y Prod) | `agrolink-db-dev` y `agrolink-db-prod` | Gratis |
 
-## 2. Diagrama de infraestructura
+## 3. Diagrama de infraestructura
 
 ![Figura 2. Diagrama de infraestructura — recursos por plataforma y flujo del pipeline](02_diagrama_infraestructura.png)
 
 > **Figura 2.** Recursos por plataforma (GitHub · Docker Hub · contenedores · Cloudflare) y flujo del pipeline. Fuente: `02_diagrama_infraestructura.dot` (Graphviz).
-
-### Nodos principales del diagrama
-
-**GitHub** — código + CI + gestión
-- `repo` → Repositorio AgroLink: `master` / `develop` / `feature/*`
-- `issues` → Issues + Project Board (Backlog, En curso, Hecho)
-- `wiki` → Wiki (documentación MD)
-- `actions` → GitHub Actions: CI = lint → test → build → UAT
-- `secrets` → Secrets: `DOCKERHUB_TOKEN`, `CLOUDFLARE_API_TOKEN`
-
-**Docker Hub** — registro de imágenes
-- `agrolink-web:latest` (tag por commit)
-- `agrolink-api:latest` (tag por commit)
-
-**Infraestructura en contenedores** (laptop / runner de CI)
-- `nginx` (web) · `node` (api) · `mysql` (db) + volumen
-
-**Cloudflare** — capa gratuita
-- Static Assets (PWA) · Worker (API Hono) · D1 (SQLite)
 
 ---
 
